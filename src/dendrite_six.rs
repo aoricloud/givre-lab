@@ -233,6 +233,8 @@
 //! n'est pas compté ; les pas faits avant dans le même appel restent faits). `avancer(0)` ne fait rien.
 
 use crate::dendrite::{Domaine, ErreurDendrite, ModeU, Reglages};
+use crate::dendrite::{GARDE, MARGE, N_MAX};
+use crate::empreinte::sha256_hex;
 
 /// La borne de l'anisotropie d'ordre 6 : `|ε| < 1/35` (exclue), la raideur `1 − 35 ε cos 6θ` devant rester positive.
 pub const EPSILON_BORNE: f64 = 1.0 / 35.0;
@@ -243,33 +245,50 @@ pub const PAS_DU_RAYON: f64 = 0.5;
 
 /// Le cube `C6(s, t) = s³ − 15 s² t + 15 s t² − t³` de la doc du module (`r³ cos 6θ` pour `s = φx²`, `t = φy²`).
 #[inline(always)]
-#[allow(unused_variables)]
 pub fn c6(s: f64, t: f64) -> f64 {
-    todo!()
+    (((s * s) * s) - ((t * t) * t)) + ((15.0 * (s * t)) * (t - s))
 }
 
 /// Le facteur `H6(s, t, e, k)` de la doc du module (`k` vaut `12 e` ; `(e, k)` pour un flux le long de `x`, `(-e, -k)` le long de `y`).
 #[inline(always)]
-#[allow(unused_variables)]
 pub fn facteur_h6(s: f64, t: f64, e: f64, k: f64) -> f64 {
-    todo!()
+    let r = s + t;
+    if r < GARDE {
+        return 1.0;
+    }
+    let r3 = (r * r) * r;
+    let a = 1.0 + (e * c6(s, t)) / r3;
+    let b = (k * (t * ((3.0 * ((s * s) + (t * t))) - (10.0 * (s * t))))) / r3;
+    a * (a + b)
 }
 
 /// Le pas maximal accepté à six bras (voir « La stabilité ») pour `u_max = max |u|` de l'état de départ.
-#[allow(unused_variables)]
 pub fn dt_borne_six(r: &Reglages, u_max: f64, mode: ModeU) -> f64 {
-    todo!()
+    let ea = r.epsilon.abs();
+    let dx2 = r.dx * r.dx;
+    let s_max = (r.w0 * r.w0) * ((1.0 - ea) * (1.0 + 35.0 * ea));
+    let tau_min = r.tau0 * ((1.0 - ea) * (1.0 - ea));
+    let dt_phi = (2.0 * tau_min) / ((((8.0 * s_max) / dx2) + 2.0) + ((1.54 * r.lambda) * u_max));
+    let dt_u = 1.0 / (((4.0 * r.d) / dx2) + (r.lambda / (4.0 * tau_min)));
+    match mode {
+        ModeU::Gele => 0.5 * dt_phi,
+        ModeU::Joue => 0.5 * dt_phi.min(dt_u),
+    }
 }
 
 /// Vérifie des réglages pour six bras (les erreurs et leur ordre : la doc du module ; `dt_borne_six` avec `u_max`).
-#[allow(unused_variables)]
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn verifier_six(r: &Reglages, u_max: f64, mode: ModeU) -> Result<(), ErreurDendrite> {
-    todo!()
+    verifier_les_sept_six(r)?;
+    let b = dt_borne_six(r, u_max, mode);
+    if !(r.dt <= b) {
+        return Err(ErreurDendrite::PasInstable { dt: r.dt, dt_borne: b });
+    }
+    Ok(())
 }
 
 /// La dendrite à six bras : l'état `φ`, `u`, le nombre de pas faits, et le schéma de la doc du module.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct DendriteSix {
     r: Reglages,
     n: usize,
@@ -282,7 +301,6 @@ pub struct DendriteSix {
 
 impl DendriteSix {
     /// Construit l'état de départ depuis des champs donnés (voir « Les erreurs »). Zéro pas fait.
-    #[allow(unused_variables)]
     pub fn new(
         r: Reglages,
         n: usize,
@@ -291,12 +309,26 @@ impl DendriteSix {
         u: &[f64],
         mode: ModeU,
     ) -> Result<DendriteSix, ErreurDendrite> {
-        todo!()
+        verifier_les_sept_six(&r)?;
+        if n < 3 {
+            return Err(ErreurDendrite::GrilleTropPetite(n));
+        }
+        if n > N_MAX {
+            return Err(ErreurDendrite::GrilleTropGrande(n));
+        }
+        if phi.len() != n * n || u.len() != n * n {
+            return Err(ErreurDendrite::LongueursDifferentes);
+        }
+        if phi.iter().any(|v| !v.is_finite() || v.abs() > 1.0 + MARGE) || u.iter().any(|v| !v.is_finite()) {
+            return Err(ErreurDendrite::ValeurDeDepart);
+        }
+        let u_max = u.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        verifier_six(&r, u_max, mode)?;
+        Ok(DendriteSix { r, n, domaine, mode, pas: 0, phi: phi.to_vec(), u: u.to_vec() })
     }
 
     /// La graine ronde de la doc du module (celle de P2), après les erreurs de réglage et de grille, `ParametreInvalide("delta")`,
     /// `ParametreInvalide("rayon")`, puis `PasInstable`.
-    #[allow(unused_variables)]
     pub fn graine_ronde(
         r: Reglages,
         n: usize,
@@ -305,83 +337,294 @@ impl DendriteSix {
         rayon: f64,
         mode: ModeU,
     ) -> Result<DendriteSix, ErreurDendrite> {
-        todo!()
+        verifier_les_sept_six(&r)?;
+        if n < 3 {
+            return Err(ErreurDendrite::GrilleTropPetite(n));
+        }
+        if n > N_MAX {
+            return Err(ErreurDendrite::GrilleTropGrande(n));
+        }
+        if !(delta.is_finite() && delta > 0.0) {
+            return Err(ErreurDendrite::ParametreInvalide("delta"));
+        }
+        if !(rayon.is_finite() && rayon > 0.0) {
+            return Err(ErreurDendrite::ParametreInvalide("rayon"));
+        }
+        verifier_six(&r, delta, mode)?;
+        let centre = (n - 1) as f64 / 2.0;
+        let mut phi = Vec::with_capacity(n * n);
+        let mut u = Vec::with_capacity(n * n);
+        for i in 0..n {
+            for j in 0..n {
+                let (x, y) = match domaine {
+                    Domaine::Quart => ((j as f64 + 0.5) * r.dx, (i as f64 + 0.5) * r.dx),
+                    Domaine::Entier => ((j as f64 - centre) * r.dx, (i as f64 - centre) * r.dx),
+                };
+                let ray = (x * x + y * y).sqrt();
+                let s = (ray - rayon) / (r.w0 * std::f64::consts::SQRT_2);
+                let p = 0.0 - s.clamp(-1.0, 1.0);
+                phi.push(p);
+                u.push(0.0 - (delta * ((1.0 - p) * 0.5)));
+            }
+        }
+        Ok(DendriteSix { r, n, domaine, mode, pas: 0, phi, u })
     }
 
     /// Le côté `n`.
-    #[allow(unused_variables)]
     pub fn n(&self) -> usize {
-        todo!()
+        self.n
     }
     /// Les réglages.
-    #[allow(unused_variables)]
     pub fn reglages(&self) -> Reglages {
-        todo!()
+        self.r
     }
     /// Le domaine.
-    #[allow(unused_variables)]
     pub fn domaine(&self) -> Domaine {
-        todo!()
+        self.domaine
     }
     /// Le mode de `u`.
-    #[allow(unused_variables)]
     pub fn mode(&self) -> ModeU {
-        todo!()
+        self.mode
     }
     /// `φ`, ligne par ligne.
-    #[allow(unused_variables)]
     pub fn phi(&self) -> &[f64] {
-        todo!()
+        &self.phi
     }
     /// `u`, ligne par ligne.
-    #[allow(unused_variables)]
     pub fn u(&self) -> &[f64] {
-        todo!()
+        &self.u
     }
     /// Le nombre de pas faits.
-    #[allow(unused_variables)]
     pub fn pas_faits(&self) -> u64 {
-        todo!()
+        self.pas
     }
     /// Le temps écoulé : `pas_faits() as f64 * dt`.
-    #[allow(unused_variables)]
     pub fn temps(&self) -> f64 {
-        todo!()
+        self.pas as f64 * self.r.dt
     }
 
     /// Fait `pas` pas de temps (le schéma de la doc du module).
-    #[allow(unused_variables)]
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
     pub fn avancer(&mut self, pas: u64) -> Result<(), ErreurDendrite> {
-        todo!()
+        let n = self.n;
+        let ig = 1.0 / self.r.dx;
+        let ig2 = 0.5 * ig;
+        let ig4 = 0.25 * ig;
+        let w2 = self.r.w0 * self.r.w0;
+        let e = self.r.epsilon;
+        let k12 = 12.0 * e;
+        let r0 = self.r.dt / self.r.tau0;
+        let c_u = (self.r.d * self.r.dt) / (self.r.dx * self.r.dx);
+        let joue = self.mode == ModeU::Joue;
+        let nf = n + 1;
+        for _ in 0..pas {
+            let mut fx = vec![0.0_f64; n * nf];
+            for i in 0..n {
+                let im = miroir(i as isize - 1, n);
+                let ip = miroir(i as isize + 1, n);
+                let base = i * n;
+                let base_m = im * n;
+                let base_p = ip * n;
+                let base_f = i * nf;
+                for jj in 0..=n {
+                    let j0 = miroir(jj as isize - 1, n);
+                    let j1 = miroir(jj as isize, n);
+                    let gn = (self.phi[base + j1] - self.phi[base + j0]) * ig;
+                    let gt = ((self.phi[base_p + j0] + self.phi[base_p + j1])
+                        - (self.phi[base_m + j0] + self.phi[base_m + j1]))
+                        * ig4;
+                    fx[base_f + jj] = (w2 * facteur_h6(gn * gn, gt * gt, e, k12)) * gn;
+                }
+            }
+            let mut fy = vec![0.0_f64; nf * n];
+            for ii in 0..=n {
+                let i0 = miroir(ii as isize - 1, n);
+                let i1 = miroir(ii as isize, n);
+                let base0 = i0 * n;
+                let base1 = i1 * n;
+                let base_f = ii * n;
+                for j in 0..n {
+                    let jm = miroir(j as isize - 1, n);
+                    let jp = miroir(j as isize + 1, n);
+                    let gn = (self.phi[base1 + j] - self.phi[base0 + j]) * ig;
+                    let gt = ((self.phi[base0 + jp] + self.phi[base1 + jp])
+                        - (self.phi[base0 + jm] + self.phi[base1 + jm]))
+                        * ig4;
+                    fy[base_f + j] = (w2 * facteur_h6(gn * gn, gt * gt, -e, -k12)) * gn;
+                }
+            }
+            let mut nphi = vec![0.0_f64; n * n];
+            let mut nu = if joue { vec![0.0_f64; n * n] } else { Vec::new() };
+            for i in 0..n {
+                let im = miroir(i as isize - 1, n);
+                let ip = miroir(i as isize + 1, n);
+                let ligne = i * n;
+                let ligne_m = im * n;
+                let ligne_p = ip * n;
+                for j in 0..n {
+                    let jm = miroir(j as isize - 1, n);
+                    let jp = miroir(j as isize + 1, n);
+                    let k = ligne + j;
+                    let ph = self.phi[k];
+                    let dxx = fx[i * nf + (j + 1)] - fx[i * nf + j];
+                    let dyy = fy[(i + 1) * n + j] - fy[i * n + j];
+                    let div = (dxx + dyy) * ig;
+                    let gxc = (self.phi[ligne + jp] - self.phi[ligne + jm]) * ig2;
+                    let gyc = (self.phi[ligne_p + j] - self.phi[ligne_m + j]) * ig2;
+                    let p = gxc * gxc;
+                    let q = gyc * gyc;
+                    let rs = p + q;
+                    let ac = if rs < GARDE { 1.0 } else { 1.0 + (e * c6(p, q)) / ((rs * rs) * rs) };
+                    let f = ph - (ph * ph) * ph;
+                    let qq = 1.0 - ph * ph;
+                    let g = (self.r.lambda * self.u[k]) * (qq * qq);
+                    let rate = div + (f - g);
+                    let dphi = (r0 * rate) / (ac * ac);
+                    nphi[k] = ph + dphi;
+                    if joue {
+                        let est = self.u[ligne + jp];
+                        let ouest = self.u[ligne + jm];
+                        let nord = self.u[ligne_m + j];
+                        let sud = self.u[ligne_p + j];
+                        let lap_u = ((est + ouest) + (nord + sud)) - 4.0 * self.u[k];
+                        nu[k] = self.u[k] + (c_u * lap_u + 0.5 * dphi);
+                    }
+                }
+            }
+            if nphi.iter().any(|p| !(p.abs() <= 1.0 + MARGE)) {
+                return Err(ErreurDendrite::Divergence);
+            }
+            if joue && nu.iter().any(|v| !v.is_finite()) {
+                return Err(ErreurDendrite::Divergence);
+            }
+            self.phi = nphi;
+            if joue {
+                self.u = nu;
+            }
+            self.pas = self.pas.saturating_add(1);
+        }
+        Ok(())
     }
 
     /// La position de la pointe du bras d'axe (voir « Les deux pointes »).
-    #[allow(unused_variables)]
     pub fn position_pointe(&self) -> Option<f64> {
-        todo!()
+        if self.domaine != Domaine::Quart {
+            return None;
+        }
+        let dx = self.r.dx;
+        let derniere = self.n.saturating_sub(1);
+        for j in 0..derniere {
+            if self.phi[j] > 0.0 && self.phi[j + 1] <= 0.0 {
+                return Some(((j as f64 + 0.5) * dx) + dx * (self.phi[j] / (self.phi[j] - self.phi[j + 1])));
+            }
+        }
+        None
     }
 
     /// La position de la pointe du bras à 60° : sa distance au centre le long du rayon (voir « Les deux pointes »).
-    #[allow(unused_variables)]
     pub fn pointe_oblique(&self) -> Option<f64> {
-        todo!()
+        if self.domaine != Domaine::Quart {
+            return None;
+        }
+        let n = self.n;
+        let dx = self.r.dx;
+        let valeur = |k: u64| -> Option<f64> {
+            let c = (k as f64) * PAS_DU_RAYON;
+            let fj = (c * 0.5) - 0.5;
+            let fi = (c * SIN_60) - 0.5;
+            let j0 = fj.floor();
+            let i0 = fi.floor();
+            let tj = fj - j0;
+            let ti = fi - i0;
+            let jb = (j0 + 1.0) as usize;
+            let ib = (i0 + 1.0) as usize;
+            if jb > n - 1 || ib > n - 1 {
+                return None;
+            }
+            let ja = jb.saturating_sub(1);
+            let ia = ib.saturating_sub(1);
+            let bas = self.phi[ia * n + ja] + (tj * (self.phi[ia * n + jb] - self.phi[ia * n + ja]));
+            let haut = self.phi[ib * n + ja] + (tj * (self.phi[ib * n + jb] - self.phi[ib * n + ja]));
+            Some(bas + (ti * (haut - bas)))
+        };
+        let mut k = 0_u64;
+        loop {
+            let v = valeur(k)?;
+            let suivant = valeur(k + 1)?;
+            if v > 0.0 && suivant <= 0.0 {
+                let c = (k as f64) * PAS_DU_RAYON;
+                return Some((c + (PAS_DU_RAYON * (v / (v - suivant)))) * dx);
+            }
+            k += 1;
+        }
     }
 
     /// L'écart des bras : `(oblique - axe) / axe` (voir « Les deux pointes ») ; `None` si une pointe manque ou si le quotient n'est pas fini.
-    #[allow(unused_variables)]
     pub fn ecart_des_bras(&self) -> Option<f64> {
-        todo!()
+        let axe = self.position_pointe()?;
+        let oblique = self.pointe_oblique()?;
+        let quotient = (oblique - axe) / axe;
+        if quotient.is_finite() { Some(quotient) } else { None }
     }
 
     /// L'écriture canonique (voir la doc du module).
-    #[allow(unused_variables)]
     pub fn ecriture_canonique(&self) -> Vec<u8> {
-        todo!()
+        let mut o = Vec::new();
+        o.extend_from_slice(b"P5SIX\n");
+        o.extend_from_slice(&(self.n as u64).to_le_bytes());
+        o.extend_from_slice(&self.pas.to_le_bytes());
+        o.push(match self.domaine {
+            Domaine::Entier => 0,
+            Domaine::Quart => 1,
+        });
+        o.push(match self.mode {
+            ModeU::Gele => 0,
+            ModeU::Joue => 1,
+        });
+        for v in &self.phi {
+            o.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+        for v in &self.u {
+            o.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+        o
     }
 
     /// `sha256_hex(ecriture_canonique())`.
-    #[allow(unused_variables)]
     pub fn empreinte(&self) -> String {
-        todo!()
+        sha256_hex(&self.ecriture_canonique())
     }
+}
+
+/// `v` est un réglage positif : fini et `> 0`.
+fn reglage_positif(v: f64) -> bool {
+    v.is_finite() && v > 0.0
+}
+
+/// `epsilon` est valide à six bras : fini et `|ε| < 1/35` (la raideur anisotrope reste positive).
+fn epsilon_valide_six(e: f64) -> bool {
+    e.is_finite() && e.abs() < EPSILON_BORNE
+}
+
+/// Les sept réglages, dans l'ordre de la doc du module : `w0`, `tau0`, `lambda`, `d`, `epsilon`, `dx`, `dt`.
+fn verifier_les_sept_six(r: &Reglages) -> Result<(), ErreurDendrite> {
+    for (nom, valeur) in [("w0", r.w0), ("tau0", r.tau0), ("lambda", r.lambda), ("d", r.d)] {
+        if !reglage_positif(valeur) {
+            return Err(ErreurDendrite::ParametreInvalide(nom));
+        }
+    }
+    if !epsilon_valide_six(r.epsilon) {
+        return Err(ErreurDendrite::ParametreInvalide("epsilon"));
+    }
+    for (nom, valeur) in [("dx", r.dx), ("dt", r.dt)] {
+        if !reglage_positif(valeur) {
+            return Err(ErreurDendrite::ParametreInvalide(nom));
+        }
+    }
+    Ok(())
+}
+
+/// L'indice miroir : un indice hors de `[0, n - 1]` ramené sur la case du bord (`n >= 3`).
+fn miroir(k: isize, n: usize) -> usize {
+    k.clamp(0, n as isize - 1) as usize
 }

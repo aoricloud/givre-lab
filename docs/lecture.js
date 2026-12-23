@@ -483,3 +483,99 @@ export function texteRefusMetal(code) {
 export function blocsMetal(metal) {
   return { commandes: !metal, image: !metal, mesures: !metal };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Le métal à six bras (étape P5) : la même dendrite avec une anisotropie d'ordre 6, calculée dans un quart du domaine. Ce que la page lit du module (`givre_six_*`), ses textes ; l'image est celle du métal (`imageDuMetal`,
+// à qui `lireChampsSix` rend des champs de la même forme que `lireChampsMetal`).
+// ---------------------------------------------------------------------------------------------------------------
+
+// Les réglages du six bras dans l'ordre du module (`givre_six_reglage(champ)`, champs 0 à 13).
+const REGLAGES_SIX = ["epsilon", "delta", "d0", "diffusivite", "w0", "lambda", "tau0", "dx", "dt", "rayon", "cote", "limite", "duree", "releve"];
+
+/** Les réglages du six bras **en cours dans le module** (pas ceux des commandes) : { epsilon, delta, d0, diffusivite, w0, lambda, tau0, dx, dt, rayon, cote, limite, duree, releve } (des nombres), ou null quand le module n'a pas de six bras en cours (un métal à quatre bras n'en est pas un). */
+export function lireReglagesSix(m) {
+  const reglages = {};
+  REGLAGES_SIX.forEach((cle, champ) => {
+    reglages[cle] = m.givre_six_reglage(champ);
+  });
+  return Number.isNaN(reglages.epsilon) ? null : reglages;
+}
+
+/**
+ * Les mesures du six bras en cours, à l'instant : { axe, temps, auMur, diverge, oblique, ecart, releve: { temps, axe, oblique }, vitesseAxe, vitesseOblique }, ou null sans six bras en cours. `axe` et `oblique` sont les pointes
+ * du bras d'axe et du bras à 60° maintenant (leur distance au centre) ; `ecart` est (oblique − axe) / axe, positif quand le bras à 60° est le plus long ; `releve` est le dernier relevé ; les deux vitesses sont celles des pointes
+ * entre les deux derniers relevés ; NaN quand une mesure n'existe pas (pas encore deux relevés, une pointe absente).
+ */
+export function lireMesuresSix(m) {
+  const temps = m.givre_six_mesure(1);
+  if (Number.isNaN(temps)) {
+    return null;
+  }
+  return {
+    axe: m.givre_six_mesure(0),
+    temps,
+    auMur: m.givre_six_mesure(2) === 1,
+    diverge: m.givre_six_mesure(3) === 1,
+    oblique: m.givre_six_mesure(4),
+    ecart: m.givre_six_mesure(5),
+    releve: {
+      temps: m.givre_six_mesure(6),
+      axe: m.givre_six_mesure(7),
+      oblique: m.givre_six_mesure(8),
+    },
+    vitesseAxe: m.givre_six_mesure(9),
+    vitesseOblique: m.givre_six_mesure(10),
+  };
+}
+
+/** Les champs du quart du six bras en cours, de la forme que `imageDuMetal` attend : { cote, delta, phi, u } (deux `Float64Array` de `cote × cote` valeurs, ligne par ligne, lues case par case), ou null sans six bras en cours. */
+export function lireChampsSix(m) {
+  const cote = m.givre_six_reglage(10);
+  if (Number.isNaN(cote)) {
+    return null;
+  }
+  const nombre = cote * cote;
+  const phi = new Float64Array(nombre);
+  const u = new Float64Array(nombre);
+  for (let i = 0; i < nombre; i++) {
+    phi[i] = m.givre_six_case(0, i);
+    u[i] = m.givre_six_case(1, i);
+  }
+  return { cote, delta: m.givre_six_reglage(1), phi, u };
+}
+
+/** Le texte des réglages du six bras démarré (ce que dit le module, jamais les commandes). */
+export function texteReglagesSix(reglages) {
+  return `Démarré à six bras avec ε ${formaterMetal(reglages.epsilon, 4)} · surfusion Δ ${formaterMetal(reglages.delta, 2)} · longueur capillaire d0 ${formaterMetal(reglages.d0, 1)} · diffusivité ${formaterMetal(reglages.diffusivite, 0)} · graine de rayon ${formaterMetal(reglages.rayon, 0)} · pas de grille ${formaterMetal(reglages.dx, 1)} · pas de temps ${formaterMetal(reglages.dt, 4)} · quart de ${formaterMetal(reglages.cote, 0)} cases ; arrêt quand le bras d'axe atteint ${formaterMetal(reglages.limite, 1)} (le bord est à ${formaterMetal(reglages.cote * reglages.dx, 1)}).`;
+}
+
+/** Le texte des mesures du six bras : les deux pointes maintenant et leur écart en pour cent, puis les deux vitesses du dernier relevé. */
+export function texteMesuresSix(mesures) {
+  const ecart = Number.isNaN(mesures.ecart) ? "–" : `${formaterMetal(100 * mesures.ecart, 1)} %`;
+  return `Bras d'axe à ${formaterMetal(mesures.axe, 2)} · bras à 60° à ${formaterMetal(mesures.oblique, 2)} · écart ${ecart} (le bras à 60° moins le bras d'axe : l'effet de la grille carrée) au temps ${formaterMetal(mesures.temps, 1)} · au dernier relevé (temps ${formaterMetal(mesures.releve.temps, 1)}) : vitesse du bras d'axe ${formaterMetal(mesures.vitesseAxe, 4)} · vitesse du bras à 60° ${formaterMetal(mesures.vitesseOblique, 4)}`;
+}
+
+/** Le texte de la fin du six bras : le mur (la limite avant le bord, atteinte par le bras d'axe), une divergence, ou la durée. */
+export function texteFinSix(mesures) {
+  if (mesures.diverge) {
+    return "Arrêté : un pas a divergé (le module garde l'état d'avant). Recommencez ou choisissez un autre modèle.";
+  }
+  return mesures.auMur
+    ? "Arrêté avant le bord : le bras d'axe a atteint la limite du mur (le mur est à nous ; plus près, le bord le freinerait). Les bras à 60° sont un peu plus longs : c'est l'effet de la grille carrée. Recommencez ou choisissez un autre modèle."
+    : "Scénario terminé (tous les pas sont joués) : recommencez ou choisissez un autre modèle.";
+}
+
+/** Le texte d'un refus de `givre_six_demarrer` (le code du module). */
+export function texteRefusSix(code) {
+  const refus = { 1: "ε hors plage", 2: "côté hors plage", 3: "graine refusée" };
+  return `Le métal à six bras ne démarre pas : ${refus[code] ?? "refus du module"} (code ${code}).`;
+}
+
+/**
+ * Ce que le panneau du métal montre d'après le nombre de bras **choisi** (`brasChoisis` : 4 ou 6, une commande) et d'après le modèle **en cours** (`sixEnCours` : vrai quand le module fait tourner un six bras). Rend
+ * { curseurQuatre, curseurSix, legendeQuatre, legendeSix } : vrai quand l'élément est caché. Les curseurs suivent la commande (on règle ce qu'on va démarrer) ; les légendes suivent le modèle en cours (on lit ce qui tourne).
+ */
+export function blocsSix(brasChoisis, sixEnCours) {
+  const six = brasChoisis === 6;
+  return { curseurQuatre: six, curseurSix: !six, legendeQuatre: sixEnCours, legendeSix: !sixEnCours };
+}

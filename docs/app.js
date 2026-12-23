@@ -37,6 +37,14 @@ import {
   texteMesuresMetal,
   texteRefusMetal,
   texteReglagesMetal,
+  blocsSix,
+  lireChampsSix,
+  lireMesuresSix,
+  lireReglagesSix,
+  texteFinSix,
+  texteMesuresSix,
+  texteRefusSix,
+  texteReglagesSix,
 } from "./lecture.js";
 
 // Huit appels de givre_empreinte_mot recalculent huit fois tout l'état : on lit l'empreinte au plus toutes les 500 ms.
@@ -98,6 +106,12 @@ const commandesMetal = document.getElementById("commandes-metal");
 const curseurMetalEpsilon = document.getElementById("metal-epsilon");
 const valeurMetalEpsilon = document.getElementById("valeur-metal-epsilon");
 const choixMetalCote = document.getElementById("metal-cote");
+const choixMetalBras = document.getElementById("metal-bras");
+const commandeMetalEpsilon = document.getElementById("commande-metal-epsilon");
+const commandeSixEpsilon = document.getElementById("commande-six-epsilon");
+const curseurSixEpsilon = document.getElementById("six-epsilon");
+const valeurSixEpsilon = document.getElementById("valeur-six-epsilon");
+const legendeSix = document.getElementById("legende-six");
 const canvasMetal = document.getElementById("vitrine-metal");
 const legendeMetal = document.getElementById("legende-metal");
 const blocMesuresMetal = document.getElementById("mesures-metal-bloc");
@@ -146,6 +160,9 @@ let neigeEnCours = false;
 let jeuxNeige = [];
 // De même pour le métal : il tourne si le dernier démarrage réussi est celui du métal, quels que soient le curseur ε et le côté choisis depuis.
 let metalEnCours = false;
+// Et pour ses six bras : `sixEnCours` est vrai quand le dernier démarrage réussi est celui du métal à six bras (`givre_six_demarrer` a rendu 0), quel que soit le nombre de bras choisi depuis. `metalEnCours` est vrai pour les
+// deux métaux (le même panneau, le même canvas) ; `sixEnCours` dit lequel le module fait tourner, donc par quelles fonctions le lire.
+let sixEnCours = false;
 
 /** Vrai si le modèle choisi est le claquage (le curseur η donne alors le modèle 4 + η). */
 function claquageChoisi() {
@@ -165,6 +182,11 @@ function neigeChoisie() {
 /** Vrai si le modèle choisi est le métal (le curseur ε et le côté donnent alors son démarrage, pas `givre_demarrer`). */
 function metalChoisi() {
   return choixModele.value === "metal";
+}
+
+/** Le nombre de bras choisi dans le panneau du métal : 4 ou 6 (une commande : ce que le prochain démarrage du métal demandera). */
+function brasChoisis() {
+  return Number(choixMetalBras.value);
 }
 
 /** Pose une image lue dans le module sur un canvas, aux dimensions qu'elle a maintenant. */
@@ -205,7 +227,7 @@ function dessinerLeMetal(fin) {
   canvas.hidden = true;
   canvasNette.hidden = true;
   legendeNette.hidden = true;
-  const champs = lireChampsMetal(m);
+  const champs = sixEnCours ? lireChampsSix(m) : lireChampsMetal(m);
   if (champs !== null) {
     poser(canvasMetal, contexteMetal, imageDuMetal(champs, fin ? METAL_IMAGE_FIN : METAL_IMAGE_ANIMATION));
   }
@@ -236,6 +258,15 @@ function afficherMesures() {
 
 /** Écrit ce que le module dit du métal en cours (ses réglages, ses mesures de pointe), jamais ce que disent les commandes. */
 function afficherLeMetal() {
+  if (sixEnCours) {
+    const reglagesSix = lireReglagesSix(m);
+    const mesuresSix = lireMesuresSix(m);
+    if (reglagesSix !== null && mesuresSix !== null) {
+      affichageReglagesMetal.textContent = texteReglagesSix(reglagesSix);
+      affichageMesuresMetal.textContent = texteMesuresSix(mesuresSix);
+    }
+    return;
+  }
   const reglages = lireReglagesMetal(m);
   const mesures = lireMesuresMetal(m);
   if (reglages === null || mesures === null) {
@@ -248,6 +279,25 @@ function afficherLeMetal() {
 /** Écrit la valeur du curseur ε du métal à côté de lui (ce que dit le curseur, pas ce que le module a démarré : voir `afficherLeMetal`). */
 function afficherLeCurseurMetal() {
   valeurMetalEpsilon.textContent = (Number(curseurMetalEpsilon.value) / 1000000).toFixed(3).replace(".", ",");
+}
+
+/** Écrit la valeur du curseur ε du six bras à côté de lui (quatre décimales : son pas est de 0,0025). */
+function afficherLeCurseurSix() {
+  valeurSixEpsilon.textContent = (Number(curseurSixEpsilon.value) / 1000000).toFixed(4).replace(".", ",");
+}
+
+/** Montre le curseur ε du nombre de bras choisi et cache l'autre ; montre la légende du métal en cours (quatre ou six bras) quand un métal tourne. */
+function montrerLesBras() {
+  const caches = blocsSix(brasChoisis(), sixEnCours);
+  commandeMetalEpsilon.hidden = caches.curseurQuatre;
+  commandeSixEpsilon.hidden = caches.curseurSix;
+  legendeMetal.hidden = !metalEnCours || caches.legendeQuatre;
+  legendeSix.hidden = !metalEnCours || caches.legendeSix;
+}
+
+/** Démarre le métal à six bras avec son curseur ε (en millionièmes) et le côté choisi ; rend le code du module (0 : démarré). C'est le seul endroit qui lit le curseur ε du six bras. */
+function demarrerLeSix() {
+  return m.givre_six_demarrer(Number(curseurSixEpsilon.value), Number(choixMetalCote.value)) >>> 0;
 }
 
 /** Démarre le métal avec le curseur ε (en millionièmes) et le côté choisi ; rend le code du module (0 : démarré). C'est le seul endroit qui lit les commandes du métal. */
@@ -325,6 +375,12 @@ function demarrerLaNeige() {
 
 /** Le texte de fin du scénario : celui de la neige dit pourquoi elle s'arrête (le mur ou la durée), d'après le module. */
 function texteDeFin() {
+  if (sixEnCours) {
+    const six = lireMesuresSix(m);
+    if (six !== null) {
+      return texteFinSix(six);
+    }
+  }
   if (metalEnCours) {
     const metal = lireMesuresMetal(m);
     if (metal !== null) {
@@ -475,8 +531,8 @@ function montrerLesReperes() {
   const cachesMetal = blocsMetal(metalEnCours);
   commandesMetal.hidden = cachesMetal.commandes;
   canvasMetal.hidden = cachesMetal.image;
-  legendeMetal.hidden = cachesMetal.image;
   blocMesuresMetal.hidden = cachesMetal.mesures;
+  montrerLesBras();
 }
 
 /** Écrit le repère publié de l'η du curseur, lu dans le module, l'écart du banc et la phrase « ce n'est pas un accord ». */
@@ -609,6 +665,9 @@ function image(maintenant) {
 
 /** Le texte d'état d'un démarrage : le modèle, l'η et la graine quand ils comptent. */
 function texteDEtat(modele, graine) {
+  if (sixEnCours) {
+    return "Métal : six bras par une anisotropie d'ordre 6 du champ de phase (pas de hasard : la graine ne sert pas).";
+  }
   if (metalEnCours) {
     return "Métal : la dendrite à quatre bras du champ de phase (pas de hasard : la graine ne sert pas).";
   }
@@ -634,7 +693,14 @@ function relancer() {
     return;
   }
   const modele = neige || metal ? -1 : numeroDuModele(choixModele.value, etaChoisi());
-  if (metal) {
+  const six = metal && brasChoisis() === 6;
+  if (six) {
+    const code = demarrerLeSix();
+    if (code !== 0) {
+      affichageEtat.textContent = texteRefusSix(code);
+      return;
+    }
+  } else if (metal) {
     const code = demarrerLeMetal();
     if (code !== 0) {
       affichageEtat.textContent = texteRefusMetal(code);
@@ -654,6 +720,7 @@ function relancer() {
   etaDuModele = etaChoisi();
   neigeEnCours = neige;
   metalEnCours = metal;
+  sixEnCours = six;
   montrerLesReperes();
   dessiner(false);
   afficherTemps();
@@ -801,6 +868,12 @@ async function charger() {
   curseurMetalEpsilon.addEventListener("input", afficherLeCurseurMetal);
   curseurMetalEpsilon.addEventListener("change", relancer);
   choixMetalCote.addEventListener("change", relancer);
+  choixMetalBras.addEventListener("change", () => {
+    montrerLesBras();
+    relancer();
+  });
+  curseurSixEpsilon.addEventListener("input", afficherLeCurseurSix);
+  curseurSixEpsilon.addEventListener("change", relancer);
   curseurEta.addEventListener("input", afficherEta);
   curseurEta.addEventListener("change", relancer);
   champGraine.addEventListener("keydown", (evenement) => {
@@ -812,6 +885,7 @@ async function charger() {
   afficherVitesse();
   afficherEta();
   afficherLeCurseurMetal();
+  afficherLeCurseurSix();
   remplirLeMenuNeige();
   dessinerCourbeEta(lireCourbe(m));
   relancer();

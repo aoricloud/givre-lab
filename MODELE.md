@@ -1825,3 +1825,98 @@ et une page rhabillée avec le métal (`tests/etape_p4/pages/rhabillee-metal`) p
   vues par aucun test). Le coût par image est mesuré sous Node, pas dans un navigateur ni sur un appareil lent.
 - La beauté et la lisibilité de l'image : jugées à l'œil, sur des planches PNG, pas mesurées.
 - Le métal en 3D, d'autres `Δ`, `d0` ou `D`, le bruit et les branches latérales, les six bras de Kobayashi.
+
+## Étape P5 : les six bras du métal (la dendrite de P2 avec une anisotropie d'ordre 6, deux miroirs exacts, des bras que la grille rend inégaux)
+
+P5 donne six bras au métal : le champ de phase de P2, inchangé, avec `a(n) = 1 + ε cos 6θ` au lieu de `1 + ε cos 4θ`, dans un module à lui
+(`src/dendrite_six.rs`), et sur la page un choix « quatre bras / six bras » dans le panneau du métal. **La réponse** : le schéma est tenu au
+bit près par un naïf et par un second code ; il donne au bit près les bits de P2 quand `ε = 0`, et, sur un front droit, la vitesse du
+front de P1 à l'ordre 2 en pas de grille ; ses deux miroirs sont exacts ; **mais les six bras ne sont pas égaux** : la grille carrée n'a pas la symétrie d'ordre 6, et le bras à 60° dépasse le
+bras d'axe de 1,9 % à 4,1 % à l'arrêt, aux réglages que la page offre. Nous n'avons lu aucun article pour l'ordre 6 et aucune valeur publiée ne
+lui est comparée. Chaque phrase ci-dessous nomme le test qui la tient (`tests/etape_p5_*.rs`), ou est dite « repère » quand elle est
+mesurée hors des tests.
+Valeurs et sources : `references/etape-p5-valeurs.md`.
+
+### Le modèle
+
+Les équations de P2, avec `W(n) = W0 a(n)`, `τ(n) = τ0 a(n)²` et `a(n) = 1 + ε cos 6θ`. Écrit avec les carrés `s = φx²` et `t = φy²` :
+`cos 6θ = (s³ − 15 s² t + 15 s t² − t³) / r³`, et le flux le long d'une direction est `W0² · H6(propre², autre², ±ε) · gradient`, avec `+ε`
+le long de `x` et `−ε` le long de `y`. Les valeurs de `H6` à la main, sur l'axe, à 30°, 45°, 60° et 90° : `facteur_h6_a_la_main` ; son égalité
+avec la formule trigonométrique du modèle (`a² φx − a a' φy`), sur 2 000 gradients tirés : `h6_est_la_formule_du_modele`. Pour `ε > 0` les
+bras sont à 0°, 60°, 120°… : aucun ne pousse le long de `y` (repère : les images du juge ; aucun test ne regarde l'orientation). La raideur de l'interface, `1 − 35 ε cos 6θ`, borne `ε` : `|ε| < 1/35`
+(`reglages_refuses_a_six_bras_et_leur_ordre`), et la borne du pas est celle de P2 avec 35 à la place de 15
+(`borne_de_pas_a_six_bras_a_la_main`).
+
+### Ce qui est exact
+
+- **Le schéma, au bit près** : la bibliothèque donne les bits d'un naïf écrit dans les tests d'après la doc
+  (`six_egale_au_naif_bit_pour_bit`, 24 graines, `ε` des deux signes) et ceux d'un second code, en Python, d'une autre forme
+  (`empreintes_de_reference_des_six_bras` : trois scénarios, l'empreinte et les deux pointes). Un second prototype des corps, écrit d'après
+  la seule doc par un autre agent, a passé les 34 tests natifs du premier coup (repère).
+- **À `ε = 0`, les bits de P2** : `a_epsilon_nul_les_bits_de_p2` (la bibliothèque de P2, son naïf, sa borne du pas ; l'écriture canonique
+  ne diffère que par son étiquette).
+- **Les deux fronts droits, à la vitesse exacte de P1 à l'erreur de grille près** : de normale `x` avec `W0 (1 + ε)`, de normale `y` avec
+  `W0 (1 − ε)` ; l'écart décroît à l'ordre 2 en `dx` : `fronts_droits_a_la_vitesse_exacte_de_p1`.
+- **Les deux miroirs, au bit près** : `deux_miroirs_exacts_et_la_transposition_perdue`, `deux_miroirs_exacts_sur_la_graine_ronde` ; sans
+  les écritures par paires ils se perdent : `sans_paires_perd_les_miroirs`. **La transposition n'est plus une symétrie** (le même test) :
+  elle change `ε` en `−ε`, et cela, le schéma le tient au bit près : `la_transposition_change_le_signe_d_epsilon`.
+- **Le quart est le quart du domaine entier** : `le_quart_est_le_quart_du_domaine_entier_a_six_bras` ; c'est ce qui permet à la page de
+  calculer un quart et de montrer six bras par miroir.
+- **Treize fautes du naïf se voient** (la table affirmée en entier : `la_table_des_fautes_a_six_bras_en_entier`) ; une faute hors de
+  cette table n'y est pas regardée.
+
+### Les bras ne sont pas égaux
+
+Dans le modèle continu, les six directions sont équivalentes. Sur la grille carrée, non. Le module mesure la pointe du bras d'axe (la règle
+de P2) et celle du bras à 60° (le premier zéro de `φ` le long du rayon à 60°, par une interpolation écrite à la lettre :
+`les_deux_pointes_a_la_lettre`), et leur écart `(oblique − axe) / axe`.
+
+- **Aux réglages de la page**, quand le bras d'axe s'arrête au mur, le bras à 60° le dépasse de **1,88 % à 4,07 %** (douze scénarios : `ε` =
+  0,02 ; 0,0225 ; 0,025 ; 0,0275 aux côtés 128, 192 et 256 ; le plus grand au côté 256 et `ε = 0,02`) : repère, dont deux cas sont bornés par
+  un test, `les_bras_sont_egaux_a_la_tolerance_mesuree` (côté 128 : 2,13 % et 1,88 %, à ±15 %).
+- Sous `ε = 0,02`, l'écart **est plus grand** qu'à 0,02 (au côté 256, il grandit quand `ε` baisse : 4,8 % à `ε = 0,015`, 7,1 % à 0,005 ;
+  aux côtés 128 et 192, il redescend un peu de 0,005 à 0 : repère) : la page n'offre `ε` qu'à partir de 0,02, et le module refuse en
+  dessous (`demarrer_les_codes_et_leur_ordre_a_six_bras`). À `ε = 0` il vaut encore 7,8 % au côté 256 : la grille déforme
+  même un cristal sans anisotropie (repère).
+- **La pointe du bras à 60° n'est pas tout à fait à 60°** : elle est tournée de 0,75° à 1,5° vers la diagonale, et le long de sa propre
+  direction l'écart vaut de 2,2 % à 4,65 % (repère).
+- **C'est un effet de la grille** (mesuré à deux pas de grille et à `ε` = 0,02 et 0,0275 seulement) : au pas 0,4 (le même domaine),
+  l'écart est divisé par 4,0 à 4,3 (0,5 % au lieu de 2,1 % pour le domaine
+  du côté 128 ; 1,0 % au lieu de 4,1 % pour celui du côté 256), et la pointe est à 59,75° (repère).
+
+### La vitrine et la page
+
+Quatre exportations de plus (`givre_six_demarrer`, `givre_six_reglage`, `givre_six_mesure`, `givre_six_case` : quarante-deux en tout,
+`le_module_exporte_les_quatre_fonctions_du_six_bras`). Le module conduit la bibliothèque au bit près
+(`le_module_conduit_les_six_bras_au_bit_pres`, `les_releves_et_les_vitesses_a_la_main`) ; il s'arrête au mur de P4, sur le bras d'axe seul
+(`la_fin_au_mur_a_six_bras`) : à la limite, `⌊côté · 55/100⌋` cases (environ 55 % du côté), les deux pointes sont celles d'un quart de côté double à `1e-4` près
+(`le_mur_n_a_pas_d_effet_avant_la_limite_a_six_bras` pour les côtés 96 et 192 ; aux côtés de la page, 3,4e-5 au pire : repère). **Le métal à
+quatre bras ne bouge pas d'un bit**, et les deux métaux ne se lisent pas l'un par l'autre : `quatre_bras_et_six_bras_ne_se_melangent_pas`
+(dont une empreinte écrite par P4). Aucune panique sur 1 083 appels tirés ni sur des réglages
+démesurés : `jamais_de_panique_dans_le_desordre_a_six_bras` (un test de forme), `reglages_demesures_sans_panique_a_six_bras`. Sous Node, le module rend les bits du natif : `node_joue_les_six_bras_comme_le_natif`,
+`node_ne_panique_jamais_sur_des_appels_absurdes_a_six_bras` (la CI les joue). Repère : le pilote a joué le jeu sous Linux, Node 20 compris, sur la VM de preuve (le 18/12, `CI=1`) : sur le
+prototype, les 44 tests de P5 et la suite entière (773 passés, 0 échec, 1 ignoré, avec `etape-p5` dans `default`).
+
+La page : le panneau du métal gagne un choix du nombre de bras (`la_page_a_le_choix_des_bras`) et un second curseur `ε`, de 0,02 à 0,0275
+par 0,0025 (`les_reglages_offerts_a_six_bras_ont_ete_joues` : chaque valeur du curseur est un `ε` joué) ; elle n'offre que les douze scénarios joués et **sa légende dit l'écart mesuré** (« 1,9 % à 4,1 % » :
+`les_reglages_offerts_a_six_bras_ont_ete_joues`) ; ce qu'elle dit et ne dit pas : `la_page_dit_ce_que_les_six_bras_sont_et_ne_sont_pas` ; ce
+qu'elle lit passe par `lecture.js` (`lecture_js_declare_ce_que_la_page_lit_des_six_bras`, `lecture_js_lit_les_six_bras_sur_un_faux_module`).
+Un pas à six bras coûte de 1,00 à 1,12 fois un pas à quatre bras (1,14 ms au côté 256 dans le navigateur du poste du juge : repère) : la
+borne de P4 (le côté 256) est gardée.
+
+### Ce que cela n'établit pas
+
+- **Que le modèle soit celui d'un article** : aucun n'a été lu pour l'ordre 6 ; nous n'avons ni lu ni fait le modèle de Kobayashi
+  (1993) ; aucune valeur publiée n'est comparée, ni vitesse, ni forme.
+- **Un cristal à six bras égaux** : l'écart des bras est une erreur de notre grille (1,9 % à 4,1 % à l'arrêt, mesuré, pas corrigé). Sa
+  mesure suit le rayon à 60°, dont la pointe s'écarte d'un degré environ ; hors du côté 128, elle n'est tenue par aucun test (des repères).
+  La convergence en `dx` n'est mesurée qu'à deux pas de grille.
+- **Un régime établi** : à l'arrêt, la vitesse du bras d'axe baisse encore (de 1,0 % à 1,8 % sur les 80 dernières unités de temps aux côtés
+  192 et 256, de 6 % à 8 % au côté 128 : repère). Ni rayon de pointe ni `σ*` à six bras (`src/pointe.rs` ne lit que la dendrite de P2).
+- **Que l'arrêt soit celui d'un domaine infini** : un quart double seulement, deux `ε`, trois côtés.
+- **La borne du pas** : une mesure (320 états tirés, `la_zone_sure_a_six_bras`, et les 42 scénarios joués jusqu'au mur sans divergence), pas
+  une démonstration.
+- **Le coût d'un pas sous Node** : mesuré dans le navigateur du poste du juge seulement (le coût sous Node est déduit de celui de P4, pas
+  mesuré).
+- **Le comportement de la page dans un navigateur**, hors d'un essai à la main (le côté 128 joué jusqu'au mur, les passages entre quatre
+  bras, six bras, la neige et la DLA) : les tests ne lisent `app.js` que par sa forme. Ni bruit, ni branches latérales, ni 3D.
