@@ -108,7 +108,14 @@ fn le_module_exporte_les_deux_fonctions_des_masses() {
     assert_eq!(toutes.len(), 34, "la liste écrite dans etape_5_commun a trente-quatre fonctions");
     // Étape P4 : le module a aussi les quatre fonctions du métal ; avec `etape-p4`, trente-huit seulement ; sans elle, trente-quatre ou trente-huit (les trente-quatre y sont toujours, vérifiées une à une plus bas).
     let p4 = noms.len() == 38 && e5::FONCTIONS_P4.iter().all(|(nom, _, _)| noms.contains(nom));
-    if e5::P4_ACTIVE {
+    // Étape P5 : le module a aussi les quatre fonctions du six bras ; avec `etape-p5`, quarante-deux seulement ; sans elle, ce que les fonctionnalités d'avant disent ou les quarante-deux.
+    let p5 = noms.len() == 42
+        && e5::FONCTIONS_P4.iter().chain(e5::FONCTIONS_P5.iter()).all(|(nom, _, _)| noms.contains(nom));
+    if e5::P5_ACTIVE {
+        assert!(p5, "le module exporte {} fonctions, pas les quarante-deux : {noms:?}", noms.len());
+    } else if p5 {
+        // le module de P5, sans la fonctionnalité : accepté
+    } else if e5::P4_ACTIVE {
         assert!(p4, "le module exporte {} fonctions, pas les trente-huit : {noms:?}", noms.len());
     } else {
         assert!(noms.len() == 34 || p4, "le module exporte {} fonctions : {noms:?}", noms.len());

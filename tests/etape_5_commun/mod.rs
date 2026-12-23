@@ -409,6 +409,18 @@ pub const FONCTIONS_P4: [(&str, &[u8], &[u8]); 4] = [
 /// Vrai quand la fonctionnalité `etape-p4` est active : le module doit alors avoir les trente-huit fonctions, et la page le métal.
 pub const P4_ACTIVE: bool = cfg!(feature = "etape-p4");
 
+/// Les quatre fonctions du métal à six bras de l'étape P5 (voir `src/vitrine.rs`, « Les six bras »), avec leur signature. Le module et la page d'avant P5 ne les ont pas : tant que la fonctionnalité `etape-p5` n'est pas active, les
+/// tests acceptent le module et la page tels qu'ils sont (trente-huit fonctions) ou étendus de ces quatre (quarante-deux) ; avec `etape-p5`, ils n'acceptent que l'étendu. La page qui a les six bras emploie les quatre.
+pub const FONCTIONS_P5: [(&str, &[u8], &[u8]); 4] = [
+    ("givre_six_demarrer", &[I32, I32], &[I32]),
+    ("givre_six_reglage", &[I32], &[F64]),
+    ("givre_six_mesure", &[I32], &[F64]),
+    ("givre_six_case", &[I32, I32], &[F64]),
+];
+
+/// Vrai quand la fonctionnalité `etape-p5` est active : le module doit alors avoir les quarante-deux fonctions, et la page les six bras.
+pub const P5_ACTIVE: bool = cfg!(feature = "etape-p5");
+
 /// Les identifiants que les tests de la page exigent (étapes 5, Z1, D3, V7 et G3), **chacun une seule fois, dans `index.html`** : à n'importe quelle place (un tiroir, un `<aside>`, un `<dialog>`, un `<div hidden>`), dans n'importe quel élément. Quarante-huit.
 pub const IDENTIFIANTS_DE_LA_PAGE: [&str; 48] = [
     "vitrine",
