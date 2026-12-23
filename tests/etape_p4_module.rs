@@ -65,7 +65,8 @@ fn jouer(epsilon: u32, cote: u32, morceaux: &[u32], taille: usize) -> String {
 }
 
 /// forme : le module exporte les quatre fonctions du métal avec leurs signatures (V-P4-20) : `givre_metal_demarrer (i32, i32) -> i32`, `givre_metal_reglage (i32) -> f64`, `givre_metal_mesure (i32) -> f64`, `givre_metal_case (i32, i32) -> f64` ;
-/// avec `etape-p4` il exporte **exactement** les trente-huit fonctions de la vitrine (les trente-quatre d'avant et ces quatre) plus `memory`, sans importation.
+/// avec `etape-p4` il exporte **exactement** les trente-huit fonctions de la vitrine (les trente-quatre d'avant et ces quatre) plus `memory`, sans importation ; **depuis l'étape P5**, il peut aussi exporter les quatre du six bras
+/// (`givre_six_*`) : quarante-deux, et quarante-deux seulement avec `etape-p5` (double régime).
 ///
 /// Ne couvre pas : ce que les fonctions calculent (voir `node_joue_le_metal_comme_le_natif`) ; les autres tests de forme du module sont ceux de `etape_5_artefact.rs`.
 #[test]
@@ -85,7 +86,13 @@ fn le_module_exporte_les_quatre_fonctions_du_metal() {
         .chain(e5::FONCTIONS_P4.iter())
         .collect();
     assert_eq!(toutes.len(), 38, "la liste écrite dans etape_5_commun a trente-huit fonctions");
-    assert_eq!(noms.len(), 38, "le module exporte {} fonctions : {noms:?}", noms.len());
+    // Étape P5 : avec `etape-p5` les quarante-deux seulement ; sans elle, les trente-huit ou les quarante-deux.
+    let p5 = noms.len() == 42 && e5::FONCTIONS_P5.iter().all(|(nom, _, _)| noms.contains(nom));
+    if e5::P5_ACTIVE {
+        assert!(p5, "le module exporte {} fonctions, pas les quarante-deux : {noms:?}", noms.len());
+    } else {
+        assert!(noms.len() == 38 || p5, "le module exporte {} fonctions : {noms:?}", noms.len());
+    }
     for (nom, parametres, resultats) in toutes {
         let exportation = module
             .exportations

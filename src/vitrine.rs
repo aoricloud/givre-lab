@@ -1,15 +1,16 @@
 //! La vitrine (étape 5) : la DLA, les flocons de Reiter et (étape D3) le claquage diélectrique pilotés par des nombres seulement, pour une page web ; depuis l'étape V7 elle donne
 //! aussi, pour les modèles sur la grille hexagonale, une image nette (chaque case dessinée comme un hexagone lisse) ; depuis l'étape G3 elle fait aussi croître la neige de
 //! Gravner et Griffeath (étapes G1 et G2), réglée par quatre nombres ou par un jeu de réglages nommé d'après une figure de l'article ; depuis l'étape V8 elle donne la masse cristalline de chaque case de la neige, en nombres (voir « La masse de chaque case ») ;
-//! depuis l'étape P4 elle fait enfin pousser le métal : la dendrite à quatre bras du champ de phase (étapes P2 et P3), réglée par son anisotropie et la taille de son domaine (voir « Le métal »).
+//! depuis l'étape P4 elle fait enfin pousser le métal : la dendrite à quatre bras du champ de phase (étapes P2 et P3), réglée par son anisotropie et la taille de son domaine (voir « Le métal ») ;
+//! depuis l'étape P5 elle fait aussi pousser le métal à six bras : la même dendrite avec une anisotropie d'ordre 6 (voir « Les six bras »).
 //!
 //! Ce module est compilé deux fois : en natif (les tests appellent ses fonctions comme n'importe quelle fonction Rust) et en
 //! WebAssembly (`wasm32-unknown-unknown`, module sans importation). Chaque fonction `givre_*` est exportée sous son nom
 //! (`#[unsafe(no_mangle)] pub extern "C" fn`) et ne prend et ne rend que des nombres : un `u32` devient un `i32` côté
 //! WebAssembly (JavaScript le lit signé : `>>> 0` le relit non signé), un `f64` reste un `f64`. Il n'y a ni pointeur ni
-//! mémoire à manipuler côté JavaScript. **Trente-huit fonctions, ni plus ni moins** (les onze de l'étape 5, les quatre de l'étape Z1, voir
+//! mémoire à manipuler côté JavaScript. **Quarante-deux fonctions, ni plus ni moins** (les onze de l'étape 5, les quatre de l'étape Z1, voir
 //! « La mesure de la corrélation », les huit de l'étape D3, voir « La courbe D(η) à la demande », les quatre de l'étape V7, voir « L'image nette », les cinq de l'étape G3, voir « La neige », les deux de l'étape V8, voir « La masse de chaque case »,
-//! et les quatre de l'étape P4, voir « Le métal »), toutes de ce
+//! les quatre de l'étape P4, voir « Le métal », et les quatre de l'étape P5, voir « Les six bras »), toutes de ce
 //! fichier ; aucune autre n'est exportée (le module exporte aussi `memory`, que la cible ajoute, et rien d'autre).
 //!
 //! **Aucune de ces fonctions ne panique, jamais** : une panique dans une `extern "C" fn` fait avorter le processus (le
@@ -82,7 +83,7 @@
 //!
 //! Tant que [`givre_demarrer`] n'a pas réussi une fois (ni [`givre_neige_demarrer`]), les fonctions qui rendent un entier rendent 0 (sauf [`givre_pixel`] et [`givre_nette_pixel`] :
 //! `u32::MAX`, [`givre_nette_preparer`] : le code 2, [`givre_neige_reglage`] et [`givre_neige_mesure`] : `u32::MAX`, [`givre_neige_masses_preparer`] : 0 et [`givre_neige_masse`] : `u32::MAX`), [`givre_compacite`] rend `NaN` et [`givre_avancer`] ne fait rien (rend 0) ;
-//! [`givre_metal_reglage`], [`givre_metal_mesure`] et [`givre_metal_case`] rendent `NaN` (étape P4 : `tests/etape_p4_neuf.rs`, un fichier d'un seul test, le vérifie dans un processus neuf). Ce contrat n'est éprouvé que par
+//! [`givre_metal_reglage`], [`givre_metal_mesure`] et [`givre_metal_case`] rendent `NaN` (étape P4 : `tests/etape_p4_neuf.rs`, un fichier d'un seul test, le vérifie dans un processus neuf), de même que [`givre_six_reglage`], [`givre_six_mesure`] et [`givre_six_case`] (étape P5 : `tests/etape_p5_neuf.rs`). Ce contrat n'est éprouvé que par
 //! Node (`tests/etape_5/etat-wasm.mjs`, sur un module neuf) : en natif l'état global est déjà posé par les autres tests du
 //! processus. Pour l'image nette il l'est aussi en natif : `tests/etape_v7_neuf.rs` est un fichier d'**un seul test**, donc un processus neuf (le code 2, le tampon vide) ; pour la neige de même : `tests/etape_g3_neuf.rs` (les lecteurs à `u32::MAX`, un démarrage refusé qui ne démarre rien).
 //!
@@ -542,6 +543,123 @@
 //! nettement le bruit des relevés, sous 2 % ; au côté 256 et pour `ε` de 0,045 à 0,06, il reste à ce niveau, et pour `ε` = 0,05 et 0,06 la vitesse finale est à 0,4 % au plus du
 //! régime établi que P3 mesure) ; le rayon et `σ*` sont ceux de notre mesure (P3). Ni bruit, ni branches latérales, ni 3D.
 //!
+//! # Les six bras (étape P5)
+//!
+//! Quatre fonctions de plus (`givre_six_*`) font pousser **le métal à six bras** : la dendrite de [`crate::dendrite_six`] (étape P5 : le champ de phase de P2 avec une anisotropie d'ordre 6, `a = 1 + ε cos 6θ`), **dans le même état global** que
+//! les autres modèles et **de la même façon que le métal à quatre bras** (« Le métal ») : un six bras démarré est « le modèle en cours », toutes les fonctions qui existent déjà le jouent et le lisent (le tableau plus bas), et un
+//! [`givre_demarrer`], un [`givre_neige_demarrer`] ou un [`givre_metal_demarrer`] qui réussit le remplace entièrement (comme [`givre_six_demarrer`] remplace tout autre modèle). **Le métal à quatre bras ne change pas d'un bit** :
+//! [`givre_metal_demarrer`] garde sa signature, ses codes et ses nombres. **Un six bras n'est pas « un métal en cours » pour les lecteurs de P4** : [`givre_metal_reglage`], [`givre_metal_mesure`] et [`givre_metal_case`] rendent `NaN` quand le
+//! modèle en cours est un six bras ; et les trois lecteurs de P5 rendent `NaN` quand le modèle en cours est un métal à quatre bras (ou tout autre modèle, ou rien). Ce module ne calcule rien de neuf, hors deux quotients (les vitesses, voir
+//! « Les mesures du six bras ») : il appelle `DendriteSix::graine_ronde`, `DendriteSix::avancer`, `DendriteSix::position_pointe`, `DendriteSix::pointe_oblique` et `DendriteSix::ecart_des_bras`, et rend leurs nombres tels quels (`f64` bit pour bit).
+//!
+//! **Démarrer.** [`givre_six_demarrer`]`(epsilon_ppm, cote)` démarre le métal à six bras d'anisotropie `ε = epsilon_ppm / 10⁶` dans un quart de `cote × cote` cases. Elle rend un code, les vérifications **dans cet ordre** (le premier refus rend son code) :
+//!
+//! | code | sens |
+//! |---|---|
+//! | 0 | démarré |
+//! | 1 | `epsilon_ppm` hors plage : moins de [`SIX_EPSILON_MIN_PPM`] (20 000, soit `ε = 0,02`) ou plus de [`SIX_EPSILON_MAX_PPM`] (27 500, soit `ε = 0,0275`) ; les deux bornes sont permises |
+//! | 2 | `cote` hors plage : moins de [`METAL_COTE_MIN`] (128) ou plus de [`METAL_COTE_MAX`] (256), **refusé avant toute allocation** |
+//! | 3 | `DendriteSix::graine_ronde` refuse (tout `Err`) : inatteignable, les réglages ci-dessous sont valides et leur pas est la borne exacte |
+//!
+//! Un `epsilon_ppm` fautif et un `cote` fautif donnent donc 1. **Un refus ne change rien** (ni l'état en cours, ni le tampon de l'image nette, ni l'instantané des masses) et ne panique jamais, pour aucun `u32`. **L'état n'est touché qu'une
+//! fois tout vérifié et la dendrite construite.** Le démarrage, dans cet ordre exact (chaque ligne un calcul en `f64`) :
+//!
+//! ```text
+//! epsilon  = f64::from(epsilon_ppm) / 1_000_000.0                     (la division de deux flottants exacts, comme pour le métal à quatre bras)
+//! reglages = Reglages::depuis_capillarite(METAL_W0, METAL_D0, METAL_D, epsilon, METAL_DX, 1.0)        (les réglages du métal de P4 : W0 = 1, d0 = 0,5, D = 1, dx = 0,8 ; le 1.0 est un dt provisoire)
+//! reglages.dt = dendrite_six::dt_borne_six(&reglages, METAL_DELTA, ModeU::Joue)                         (Δ = 0,65 : le plus grand pas que P5 accepte, la borne exacte, celle de l'ordre 6)
+//! dendrite = DendriteSix::graine_ronde(reglages, cote, Domaine::Quart, METAL_DELTA, METAL_RAYON, ModeU::Joue)   (la graine ronde de rayon 15, u joué)
+//! limite   = f64::from(cote * METAL_MUR_POURCENT / 100) * METAL_DX  (la division est entière : cote · 55 / 100 cases ; la limite du mur de P4)
+//! ```
+//!
+//! puis le **relevé du pas 0** (voir « Les mesures du six bras ») et l'état remplacé **entièrement** (le temps 0, l'empreinte, le tampon de l'image nette, la mesure gardée de corrélation, l'instantané des masses). **Seuls `ε` et le côté se
+//! choisissent** ; tout le reste est le réglage du métal de P4 (les mêmes constantes `METAL_*`).
+//!
+//! **Pourquoi cette plage de `ε`** (mesuré par le juge hors des tests : `MODELE.md`, étape P5). La raideur de l'interface exige `ε < 1/35` (0,02857 : `dendrite_six`). Et **la grille carrée n'a pas la symétrie d'ordre 6 : le bras à 60° pousse
+//! plus vite que le bras d'axe**. Aux réglages de la vitrine, quand le bras d'axe s'arrête au mur, le bras à 60° le dépasse de 1,9 % à 4,1 % (l'écart de `DendriteSix::ecart_des_bras`, sur les douze scénarios `ε` = 0,02 ; 0,0225 ;
+//! 0,025 ; 0,0275 aux côtés 128, 192 et 256 ; le plus grand au côté 256 et `ε = 0,02`), et sa pointe est tournée de 0,75° à 1,5° vers la diagonale. Sous `ε = 0,02` l'écart est plus grand (au côté 256 : 4,8 % à `ε = 0,015`, 7,1 % à
+//! `ε = 0,005`) : en dessous de 0,02 la vitrine refuse. C'est un effet de la grille, pas du cristal : au pas de grille 0,4 il est environ quatre fois plus petit (0,5 % au lieu de 2,1 % pour le domaine du côté 128 ; mesuré à deux pas de grille et à `ε` = 0,02 et 0,0275 seulement).
+//!
+//! **Ce que les fonctions qui existent rendent pour le six bras** : ce qu'elles rendent pour le métal à quatre bras, lu dans la `DendriteSix`. Rien de ce qu'elles rendent pour les modèles 0 à 7, la neige et le métal à quatre bras ne change.
+//!
+//! | fonction | pour le six bras |
+//! |---|---|
+//! | [`givre_avancer`] | joue des pas de `DendriteSix::avancer`, en s'arrêtant au mur : voir « La fin et le mur du six bras » |
+//! | [`givre_temps`] | `DendriteSix::pas_faits()` (en `u32`) |
+//! | [`givre_duree`] | [`METAL_PAS`] (60 000) |
+//! | [`givre_largeur`], [`givre_hauteur`], [`givre_pixel`] | 0, 0 et `u32::MAX` (pas d'image d'un pixel par case : la page dessine ses champs) |
+//! | [`givre_sites`] | le nombre de cases du quart où `φ > 0` |
+//! | [`givre_rayon`] | le nombre de cases de la ligne 0 (l'axe `x`, `phi[0..cote]`) où `φ > 0` |
+//! | [`givre_compacite`] | `NaN` |
+//! | [`givre_empreinte_mot`] | les mots du SHA-256 de `DendriteSix::ecriture_canonique()`, donc de `DendriteSix::empreinte()` : **l'empreinte du six bras dans la page est celle du code natif** pour les mêmes `ε`, côté et nombre de pas |
+//! | [`givre_mesurer`] et les trois lecteurs de la corrélation | pas de mesure : [`givre_mesurer`] rend 0, comme pour un flocon |
+//! | [`givre_nette_preparer`] et les trois autres | le code 1, et la préparation efface le tampon comme pour la DLA |
+//! | les fonctions de la neige | celles d'un modèle qui n'est pas la neige : `u32::MAX`, ou 0 et l'instantané effacé |
+//! | [`givre_metal_reglage`], [`givre_metal_mesure`], [`givre_metal_case`] | `NaN` (le six bras n'est pas le métal de P4) |
+//!
+//! **La fin et le mur du six bras.** La règle du métal à quatre bras, **sur le bras d'axe** : le scénario s'arrête au premier de trois événements, la durée ([`METAL_PAS`] pas), le mur, ou une divergence. Le six bras est **au mur** quand
+//! `DendriteSix::position_pointe()` est `None` ou vaut au moins `limite` (`position >= limite`). [`givre_avancer`]`(n)` joue `DendriteSix::avancer(1)` au plus `min(n, durée − temps)` fois, **en vérifiant avant chaque pas** si le six bras est au
+//! mur ou s'il a divergé : si oui il s'arrête sans jouer ce pas. Si `DendriteSix::avancer(1)` rend une erreur, la dendrite garde l'état d'avant ce pas, le pas ne compte pas, le six bras est marqué « divergé » et ne joue plus jamais.
+//! [`givre_avancer`] rend le nombre de pas joués ; un appel de `n` pas puis un de `m` donne exactement l'état d'un appel de `n + m` (relevés compris), et un appel qui joue au moins un pas efface la mesure gardée et le tampon de l'image nette.
+//! **Pourquoi la même limite, 55 %, et pourquoi le bras d'axe seul** (mesuré par le juge hors des tests, `MODELE.md`, étape P5 ; le test `le_mur_n_a_pas_d_effet_avant_la_limite_a_six_bras` en fige un cas) : le bras d'axe va vers le bord `x`,
+//! le bras à 60° vers le bord `y` ; quand le bras d'axe est à la limite (environ 55 % du côté), la pointe du bras à 60° n'est qu'à 48 à 49 % du côté du centre en `y` (plus loin de son bord que le bras d'axe du sien). La même graine dans un quart de côté
+//! double donne alors les deux mêmes pointes à 3,4e-5 près pour le bras d'axe et à 6e-6 près pour le bras à 60°, en longueur (les pires de six mesures), pour `ε` = 0,02 et 0,0275 aux côtés 128, 192 et 256. **La limite est un arrêt, pas un certificat.**
+//! Aux réglages que la page offre, chacun des douze scénarios s'arrête au mur, entre 9 489 et 32 927 pas (jamais à la durée), sans divergence, et `|φ|` n'y dépasse jamais 1 aux relevés (tous les 500 pas).
+//!
+//! **Les mesures du six bras.** Le module **relève les deux pointes** au pas 0 (au démarrage) puis après chaque pas qui porte `DendriteSix::pas_faits()` à un multiple de [`METAL_RELEVE`] (500). Un relevé est trois nombres : le temps
+//! (`DendriteSix::temps()`), la pointe du bras d'axe (`DendriteSix::position_pointe()`) et celle du bras à 60° (`DendriteSix::pointe_oblique()`), chacune gardée telle quelle (`Some` ou `None`). Le module garde **les deux derniers relevés** :
+//! à chaque relevé, le plus récent devient l'avant-dernier et le nouveau le plus récent (au démarrage il n'y en a qu'un). Un pas qui diverge ne compte pas : il ne déclenche aucun relevé. [`givre_six_mesure`]`(champ)` lit le six bras
+//! **en cours** (rien ne change, rien n'est gardé ; les champs 0 à 5 lisent l'état à l'instant) :
+//!
+//! | `champ` | valeur (un `f64`) |
+//! |---|---|
+//! | 0 | la pointe du bras d'axe **maintenant** : `DendriteSix::position_pointe()`, `NaN` si `None` |
+//! | 1 | le temps maintenant : `DendriteSix::temps()` |
+//! | 2 | 1 si le six bras est au mur (la règle ci-dessus ; la divergence n'y entre pas), 0 sinon |
+//! | 3 | 1 si un pas a divergé, 0 sinon |
+//! | 4 | la pointe du bras à 60° **maintenant** : `DendriteSix::pointe_oblique()`, `NaN` si `None` |
+//! | 5 | l'écart des bras **maintenant** : `DendriteSix::ecart_des_bras()` (`(oblique − axe) / axe`, positif quand le bras à 60° est le plus long), `NaN` si `None` |
+//! | 6 | le temps du dernier relevé |
+//! | 7 | la pointe du bras d'axe au dernier relevé, `NaN` si `None` |
+//! | 8 | la pointe du bras à 60° au dernier relevé, `NaN` si `None` |
+//! | 9 | la vitesse du bras d'axe : `(axe du dernier − axe de l'avant-dernier) / (temps du dernier − temps de l'avant-dernier)` |
+//! | 10 | la vitesse du bras à 60° : le même quotient sur les pointes du bras à 60° |
+//!
+//! Les champs 9 et 10 sont `NaN` s'il n'y a pas d'avant-dernier relevé (avant le pas 500), si l'une des deux pointes du quotient manque, ou si le quotient n'est pas fini. Sans six bras en cours (rien de démarré, ou le modèle en cours est
+//! un autre, **le métal à quatre bras compris**), ou pour un `champ` au-delà de 10 : `NaN`. **Le rayon de la pointe et `σ*` ne sont pas mesurés à six bras** : [`crate::pointe`] (P3) ne lit que la dendrite de P2, et rien ne les remplace ici.
+//!
+//! **Les réglages du six bras.** [`givre_six_reglage`]`(champ)` lit le six bras **en cours** (un `f64` ; `NaN` sans six bras en cours, ou pour un `champ` au-delà de 13) :
+//!
+//! | `champ` | valeur |
+//! |---|---|
+//! | 0 | `ε` (`Reglages::epsilon` de la dendrite : `epsilon_ppm / 10⁶`) |
+//! | 1 | `Δ` ([`METAL_DELTA`], 0,65) |
+//! | 2 | `d0` ([`METAL_D0`], 0,5) |
+//! | 3 | `D` (`Reglages::d`) |
+//! | 4 | `W0` (`Reglages::w0`) |
+//! | 5 | `λ` (`Reglages::lambda`) |
+//! | 6 | `τ0` (`Reglages::tau0`) |
+//! | 7 | `dx` (`Reglages::dx`) |
+//! | 8 | `dt` (`Reglages::dt` : la borne de P5) |
+//! | 9 | le rayon de la graine ([`METAL_RAYON`], 15) |
+//! | 10 | le côté du quart (`cote`, en `f64`) |
+//! | 11 | la limite du mur (`limite`) |
+//! | 12 | la durée ([`METAL_PAS`], en `f64`) |
+//! | 13 | l'intervalle des relevés ([`METAL_RELEVE`], en `f64`) |
+//!
+//! **Les champs du six bras.** [`givre_six_case`]`(champ, i)` rend `φ` (`champ` 0 : `DendriteSix::phi()[i]`) ou `u` (`champ` 1 : `DendriteSix::u()[i]`) de la case `i` du quart du six bras **en cours**, bit pour bit, les cases rangées ligne par
+//! ligne comme pour le métal (`i = ligne × cote + colonne`). `NaN` sans six bras en cours, pour `champ >= 2` ou pour `i >= cote²` (`u32::MAX` compris). **Une lecture ne recalcule rien.** La page en tire son image par la fonction du métal
+//! (`docs/lecture.js`, `imageDuMetal` : le quart montré en entier par miroir, donc **un cristal à six bras**).
+//!
+//! **Le coût et la borne de la page** (mesuré par le juge dans le module, **dans le navigateur intégré de son poste** (V8, Windows), pas sous Node sur la VM de preuve comme à P4 ; le meilleur de trois mesures de 200 pas, `ε = 0,025`) : un pas à
+//! six bras coûte 0,32 ms au côté 128, 0,66 ms à 192 et 1,14 ms à 256 ; le métal à quatre bras, mesuré dans la même page au même moment : 0,29, 0,64 et 1,14 ms : **le six bras coûte de 1,00 à 1,12 fois le
+//! quatre bras**. La borne de P4 ([`METAL_COTE_MAX`] = 256) est donc gardée : au côté 256, une croissance jusqu'au mur (30 807 à 32 927 pas) coûte de 35 à 38 s de calcul pur sur ce poste (le métal à quatre bras
+//! de P4 : 25 544 à 37 598 pas). Lire les deux pointes et l'écart (`givre_six_mesure` 4 et 5) coûte moins de 0,002 ms.
+//!
+//! **Ce que le six bras de la vitrine n'est pas.** Notre modèle, en 2D : le champ de phase de P2 avec une anisotropie d'ordre 6 ; nous n'avons lu aucun article pour l'ordre 6 et aucune valeur publiée ne lui est comparée. Les six bras ne sont pas
+//! égaux (la grille : voir plus haut). Le domaine est petit, le mur est à nous et la pointe s'arrête avant le bord ; le régime n'est pas établi (sur les 80 dernières unités de temps environ, la vitesse relevée du bras d'axe baisse encore de
+//! 1,0 % à 8,4 % selon le scénario : la moyenne des quatre derniers relevés contre celle des quatre d'avant). Ni rayon de pointe, ni `σ*`, ni bruit, ni branches latérales, ni 3D.
+//!
 //! # Hors de portée
 //!
 //! [`givre_pixel`] rend `u32::MAX` hors de l'image ; [`givre_empreinte_mot`] rend 0 pour `i >= 8` ; [`givre_demarrer`] rend 0
@@ -549,7 +667,7 @@
 //! fonctions de la courbe sont dites plus haut (`NaN` hors de `η` de 0 à 3, code 5 sans travail) ; [`givre_nette_pixel`] rend `u32::MAX` hors du tampon, et
 //! [`givre_nette_preparer`] rend un code (jamais une panique) pour un `cote` ou un `sur` absurde, `u32::MAX` compris ; les cinq fonctions de la neige rendent un code ou `u32::MAX` (jamais une panique) pour un
 //! jeu, un réglage ou un champ absurde, `u32::MAX` compris (voir « La neige ») ; [`givre_neige_masse`] rend `u32::MAX` pour un `i` hors du tampon, `u32::MAX` compris (voir « La masse de chaque case ») ; les quatre fonctions du métal rendent un
-//! code ou `NaN` (jamais une panique) pour une anisotropie, un côté, un champ ou une case absurdes, `u32::MAX` compris (voir « Le métal »).
+//! code ou `NaN` (jamais une panique) pour une anisotropie, un côté, un champ ou une case absurdes, `u32::MAX` compris (voir « Le métal »), et les quatre du six bras de même (voir « Les six bras »).
 //!
 //! # La page
 //!
@@ -584,6 +702,10 @@
 //! (`Option<Pointe>`) et la divergence ; un bras de plus dans chaque `match` sur le modèle (l'image : vide ; le temps : `pas_faits` ; `givre_avancer` : la boucle d'un pas à la fois de « La fin et le mur du métal », le relevé après le pas ;
 //! les sites et le rayon ; la compacité ; l'empreinte ; `givre_mesurer`). `givre_nette_preparer` et les fonctions de la neige n'ont rien à changer (leurs motifs `Modele::Neige` et `Modele::Flocon | Modele::Neige` laissent déjà le métal
 //! dehors). Les trois lecteurs prennent le verrou, regardent si le modèle en cours est un métal (`let Some(Modele::Metal(metal)) = … else { return f64::NAN }`) et lisent : aucun ne calcule rien qui reste.
+//!
+//! Pour le six bras (étape P5) : une variante de plus, `Six(Box<Six>)`, où `Six` garde la `DendriteSix`, le côté, la limite, les deux derniers relevés (l'avant-dernier dans une `Option`, le dernier toujours là : trois champs `temps`, `axe`,
+//! `oblique`, les deux pointes en `Option<f64>`) et la divergence ; **un bras de plus dans chaque `match` sur le modèle, le jumeau de celui du métal** (l'image vide, le temps, la boucle de `givre_avancer` avec le mur avant le pas et le relevé
+//! après, les sites, le rayon, la compacité, l'empreinte, `givre_mesurer`). Les trois lecteurs de P4 ne changent pas (leur motif `Modele::Metal` laisse déjà le six bras dehors) ; les trois lecteurs de P5 sont leurs jumeaux sur `Modele::Six`.
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -732,6 +854,12 @@ pub const METAL_RELEVE: u32 = 500;
 
 /// La profondeur de la mesure du rayon de la pointe (`pointe::mesurer_pointe`) : 2 (voir « Les mesures du métal »).
 pub const METAL_PROFONDEUR: f64 = 2.0;
+
+/// La plus petite anisotropie que [`givre_six_demarrer`] accepte, en millionièmes : 20 000, soit `ε = 0,02` (voir « Les six bras » : en dessous, l'écart des bras dépasse ce que la page annonce).
+pub const SIX_EPSILON_MIN_PPM: u32 = 20_000;
+
+/// La plus grande anisotropie que [`givre_six_demarrer`] accepte, en millionièmes : 27 500, soit `ε = 0,0275` (sous la borne de la raideur, `1/35` ; voir « Les six bras »).
+pub const SIX_EPSILON_MAX_PPM: u32 = 27_500;
 
 /// Le seul état de la vitrine ; `None` avant tout démarrage réussi.
 static ETAT: Mutex<Option<Etat>> = Mutex::new(None);
@@ -1664,4 +1792,33 @@ pub extern "C" fn givre_metal_case(champ: u32, i: u32) -> f64 {
         _ => return f64::NAN,
     };
     valeurs.get(i as usize).copied().unwrap_or(f64::NAN)
+}
+
+/// Démarre le métal à six bras : la graine ronde du métal dans un quart de `cote` cases, d'anisotropie d'ordre 6 `epsilon_ppm` millionièmes (voir « Les six bras ») ; remplace l'état entier. Rend 0 (démarré), 1 (`epsilon_ppm` hors de
+/// [`SIX_EPSILON_MIN_PPM`] à [`SIX_EPSILON_MAX_PPM`]), 2 (`cote` hors de [`METAL_COTE_MIN`] à [`METAL_COTE_MAX`]) ou 3 (la graine est refusée par la bibliothèque : inatteignable), **dans cet ordre** ; un refus ne change rien et rien ne panique, pour aucun `u32`.
+#[allow(unused_variables)]
+#[unsafe(no_mangle)]
+pub extern "C" fn givre_six_demarrer(epsilon_ppm: u32, cote: u32) -> u32 {
+    todo!()
+}
+
+/// Un réglage du six bras **en cours** (de 0 à 13 : voir « Les six bras », le tableau des réglages) ; `NaN` sans six bras en cours (le métal à quatre bras n'en est pas un) ou hors de portée. Ne change rien.
+#[allow(unused_variables)]
+#[unsafe(no_mangle)]
+pub extern "C" fn givre_six_reglage(champ: u32) -> f64 {
+    todo!()
+}
+
+/// Une mesure du six bras **en cours** (de 0 à 10 : voir « Les mesures du six bras ») ; `NaN` sans six bras en cours, hors de portée ou quand la mesure n'existe pas. Ne change rien.
+#[allow(unused_variables)]
+#[unsafe(no_mangle)]
+pub extern "C" fn givre_six_mesure(champ: u32) -> f64 {
+    todo!()
+}
+
+/// `φ` (`champ` 0) ou `u` (`champ` 1) de la case `i` du quart du six bras **en cours** (ligne par ligne, de 0 à `cote² − 1` : `DendriteSix::phi()[i]`, `DendriteSix::u()[i]`) ; `NaN` sans six bras en cours ou hors de portée. Ne change rien.
+#[allow(unused_variables)]
+#[unsafe(no_mangle)]
+pub extern "C" fn givre_six_case(champ: u32, i: u32) -> f64 {
+    todo!()
 }
