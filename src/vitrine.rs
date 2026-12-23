@@ -713,6 +713,7 @@ use crate::balayage::{Forme, Reglage, classer, jeu_beta, jeu_mu, jeu_rho, mesure
 use crate::claquage::Claquage;
 use crate::courbe::ErreurCourbe;
 use crate::dendrite::{Dendrite, Domaine, ModeU, Reglages};
+use crate::dendrite_six::{DendriteSix, dt_borne_six};
 use crate::dla::{Amas, COTE_APERCU, amas_colore};
 use crate::empreinte::sha256;
 use crate::flocon::{Flocon, Parametres};
@@ -735,6 +736,7 @@ enum Modele {
     Claquage(Claquage),
     Neige(Neige, u32),
     Metal(Box<Metal>),
+    Six(Box<Six>),
 }
 
 /// Le métal en cours : la dendrite, le côté du quart, la limite du mur, les deux derniers relevés de la pointe et la divergence (voir « Le métal »).
@@ -753,6 +755,44 @@ fn metal_au_mur(metal: &Metal) -> bool {
         Some(position) => position >= metal.limite,
         None => true,
     }
+}
+
+/// Un relevé du six bras : le temps et les deux pointes (voir « Les mesures du six bras »).
+struct ReleveSix {
+    temps: f64,
+    axe: Option<f64>,
+    oblique: Option<f64>,
+}
+
+/// Le six bras en cours : la dendrite, le côté du quart, la limite du mur, les deux derniers relevés et la divergence (voir « Les six bras »).
+struct Six {
+    dendrite: DendriteSix,
+    cote: u32,
+    limite: f64,
+    avant: Option<ReleveSix>,
+    dernier: ReleveSix,
+    diverge: bool,
+}
+
+/// Le relevé du six bras : le temps et les deux pointes à l'instant (voir « Les mesures du six bras »).
+fn releve_du_six(dendrite: &DendriteSix) -> ReleveSix {
+    ReleveSix { temps: dendrite.temps(), axe: dendrite.position_pointe(), oblique: dendrite.pointe_oblique() }
+}
+
+/// Le six bras est au mur quand la pointe du bras d'axe n'existe pas ou atteint la limite (voir « La fin et le mur du six bras »).
+fn six_au_mur(six: &Six) -> bool {
+    match six.dendrite.position_pointe() {
+        Some(position) => position >= six.limite,
+        None => true,
+    }
+}
+
+/// La vitesse d'une pointe entre l'avant-dernier relevé et le dernier (voir « Les mesures du six bras ») ; `NaN` si une pointe manque ou si le quotient n'est pas fini.
+fn vitesse_du_six(avant: Option<&ReleveSix>, apres: &ReleveSix, pointe: impl Fn(&ReleveSix) -> Option<f64>) -> f64 {
+    let Some(avant) = avant else { return f64::NAN };
+    let (Some(a), Some(b)) = (pointe(avant), pointe(apres)) else { return f64::NAN };
+    let vitesse = (b - a) / (apres.temps - avant.temps);
+    if vitesse.is_finite() { vitesse } else { f64::NAN }
 }
 
 /// L'état global : le modèle, la durée de son scénario, l'image de l'état courant (refaite quand l'état change), la mesure
@@ -920,6 +960,7 @@ fn image_de(modele: &Modele) -> Image {
             Image { largeur: cote, hauteur: cote, rvb: neige.apercu() }
         }
         Modele::Metal(_) => Image { largeur: 0, hauteur: 0, rvb: Vec::new() },
+        Modele::Six(_) => Image { largeur: 0, hauteur: 0, rvb: Vec::new() },
     }
 }
 
@@ -931,6 +972,7 @@ fn temps_de(modele: &Modele) -> u32 {
         Modele::Flocon(flocon) => u32::try_from(flocon.temps()).unwrap_or(u32::MAX),
         Modele::Neige(neige, _) => u32::try_from(neige.temps()).unwrap_or(u32::MAX),
         Modele::Metal(metal) => u32::try_from(metal.dendrite.pas_faits()).unwrap_or(u32::MAX),
+        Modele::Six(six) => u32::try_from(six.dendrite.pas_faits()).unwrap_or(u32::MAX),
     }
 }
 
@@ -1051,6 +1093,24 @@ pub extern "C" fn givre_avancer(n: u32) -> u32 {
             }
             jouees
         }
+        Modele::Six(six) => {
+            let mut jouees = 0;
+            while jouees < a_jouer {
+                if six.diverge || six_au_mur(six) {
+                    break;
+                }
+                if six.dendrite.avancer(1).is_err() {
+                    six.diverge = true;
+                    break;
+                }
+                jouees += 1;
+                if six.dendrite.pas_faits().is_multiple_of(u64::from(METAL_RELEVE)) {
+                    let nouveau = releve_du_six(&six.dendrite);
+                    six.avant = Some(std::mem::replace(&mut six.dernier, nouveau));
+                }
+            }
+            jouees
+        }
     };
     if jouees > 0 {
         etat.mesure = None;
@@ -1124,6 +1184,7 @@ pub extern "C" fn givre_sites() -> u32 {
         Modele::Flocon(flocon) => flocon.gelees() as u32,
         Modele::Neige(neige, _) => neige.cases_rattachees() as u32,
         Modele::Metal(metal) => metal.dendrite.phi().iter().filter(|phi| **phi > 0.0).count() as u32,
+        Modele::Six(six) => six.dendrite.phi().iter().filter(|phi| **phi > 0.0).count() as u32,
     }
 }
 
@@ -1141,6 +1202,10 @@ pub extern "C" fn givre_rayon() -> u32 {
             let n = metal.dendrite.n();
             metal.dendrite.phi().get(..n).map_or(0, |ligne| ligne.iter().filter(|phi| **phi > 0.0).count() as u32)
         }
+        Modele::Six(six) => {
+            let n = six.dendrite.n();
+            six.dendrite.phi().get(..n).map_or(0, |ligne| ligne.iter().filter(|phi| **phi > 0.0).count() as u32)
+        }
     }
 }
 
@@ -1150,7 +1215,7 @@ pub extern "C" fn givre_compacite() -> f64 {
     let garde = verrouiller();
     let Some(etat) = garde.as_ref() else { return f64::NAN };
     match &etat.modele {
-        Modele::Dla(_) | Modele::Claquage(_) | Modele::Neige(..) | Modele::Metal(_) => f64::NAN,
+        Modele::Dla(_) | Modele::Claquage(_) | Modele::Neige(..) | Modele::Metal(_) | Modele::Six(_) => f64::NAN,
         Modele::Flocon(flocon) => flocon.compacite().vers_f64(),
     }
 }
@@ -1173,6 +1238,7 @@ pub extern "C" fn givre_empreinte_mot(i: u32) -> u32 {
         Modele::Flocon(flocon) => flocon.ecriture_canonique(),
         Modele::Neige(neige, _) => neige.ecriture_canonique(),
         Modele::Metal(metal) => metal.dendrite.ecriture_canonique(),
+        Modele::Six(six) => six.dendrite.ecriture_canonique(),
     };
     let empreinte = sha256(&ecriture);
     let debut = 4 * i as usize;
@@ -1205,7 +1271,7 @@ pub extern "C" fn givre_mesurer() -> u32 {
                 crate::courbe::mesure_petit_amas(claquage.sites())
             }
         }
-        Modele::Flocon(_) | Modele::Neige(..) | Modele::Metal(_) => None,
+        Modele::Flocon(_) | Modele::Neige(..) | Modele::Metal(_) | Modele::Six(_) => None,
     };
     match mesure {
         Some(mesure) => {
@@ -1796,29 +1862,97 @@ pub extern "C" fn givre_metal_case(champ: u32, i: u32) -> f64 {
 
 /// Démarre le métal à six bras : la graine ronde du métal dans un quart de `cote` cases, d'anisotropie d'ordre 6 `epsilon_ppm` millionièmes (voir « Les six bras ») ; remplace l'état entier. Rend 0 (démarré), 1 (`epsilon_ppm` hors de
 /// [`SIX_EPSILON_MIN_PPM`] à [`SIX_EPSILON_MAX_PPM`]), 2 (`cote` hors de [`METAL_COTE_MIN`] à [`METAL_COTE_MAX`]) ou 3 (la graine est refusée par la bibliothèque : inatteignable), **dans cet ordre** ; un refus ne change rien et rien ne panique, pour aucun `u32`.
-#[allow(unused_variables)]
 #[unsafe(no_mangle)]
 pub extern "C" fn givre_six_demarrer(epsilon_ppm: u32, cote: u32) -> u32 {
-    todo!()
+    if !(SIX_EPSILON_MIN_PPM..=SIX_EPSILON_MAX_PPM).contains(&epsilon_ppm) {
+        return 1;
+    }
+    if !(METAL_COTE_MIN..=METAL_COTE_MAX).contains(&cote) {
+        return 2;
+    }
+    let epsilon = f64::from(epsilon_ppm) / 1_000_000.0;
+    let mut reglages = Reglages::depuis_capillarite(METAL_W0, METAL_D0, METAL_D, epsilon, METAL_DX, 1.0);
+    reglages.dt = dt_borne_six(&reglages, METAL_DELTA, ModeU::Joue);
+    let Ok(dendrite) =
+        DendriteSix::graine_ronde(reglages, cote as usize, Domaine::Quart, METAL_DELTA, METAL_RAYON, ModeU::Joue)
+    else {
+        return 3;
+    };
+    let limite = f64::from(cote * METAL_MUR_POURCENT / 100) * METAL_DX;
+    let dernier = releve_du_six(&dendrite);
+    let modele = Modele::Six(Box::new(Six { dendrite, cote, limite, avant: None, dernier, diverge: false }));
+    let image = image_de(&modele);
+    *verrouiller() = Some(Etat { modele, duree: METAL_PAS, image, mesure: None, nette: None, masses: None });
+    0
 }
 
 /// Un réglage du six bras **en cours** (de 0 à 13 : voir « Les six bras », le tableau des réglages) ; `NaN` sans six bras en cours (le métal à quatre bras n'en est pas un) ou hors de portée. Ne change rien.
-#[allow(unused_variables)]
 #[unsafe(no_mangle)]
 pub extern "C" fn givre_six_reglage(champ: u32) -> f64 {
-    todo!()
+    let garde = verrouiller();
+    let Some(Modele::Six(six)) = garde.as_ref().map(|etat| &etat.modele) else { return f64::NAN };
+    let r = six.dendrite.reglages();
+    match champ {
+        0 => r.epsilon,
+        1 => METAL_DELTA,
+        2 => METAL_D0,
+        3 => r.d,
+        4 => r.w0,
+        5 => r.lambda,
+        6 => r.tau0,
+        7 => r.dx,
+        8 => r.dt,
+        9 => METAL_RAYON,
+        10 => f64::from(six.cote),
+        11 => six.limite,
+        12 => f64::from(METAL_PAS),
+        13 => f64::from(METAL_RELEVE),
+        _ => f64::NAN,
+    }
 }
 
 /// Une mesure du six bras **en cours** (de 0 à 10 : voir « Les mesures du six bras ») ; `NaN` sans six bras en cours, hors de portée ou quand la mesure n'existe pas. Ne change rien.
-#[allow(unused_variables)]
 #[unsafe(no_mangle)]
 pub extern "C" fn givre_six_mesure(champ: u32) -> f64 {
-    todo!()
+    let garde = verrouiller();
+    let Some(Modele::Six(six)) = garde.as_ref().map(|etat| &etat.modele) else { return f64::NAN };
+    match champ {
+        0 => six.dendrite.position_pointe().unwrap_or(f64::NAN),
+        1 => six.dendrite.temps(),
+        2 => {
+            if six_au_mur(six) {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        3 => {
+            if six.diverge {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        4 => six.dendrite.pointe_oblique().unwrap_or(f64::NAN),
+        5 => six.dendrite.ecart_des_bras().unwrap_or(f64::NAN),
+        6 => six.dernier.temps,
+        7 => six.dernier.axe.unwrap_or(f64::NAN),
+        8 => six.dernier.oblique.unwrap_or(f64::NAN),
+        9 => vitesse_du_six(six.avant.as_ref(), &six.dernier, |releve| releve.axe),
+        10 => vitesse_du_six(six.avant.as_ref(), &six.dernier, |releve| releve.oblique),
+        _ => f64::NAN,
+    }
 }
 
 /// `φ` (`champ` 0) ou `u` (`champ` 1) de la case `i` du quart du six bras **en cours** (ligne par ligne, de 0 à `cote² − 1` : `DendriteSix::phi()[i]`, `DendriteSix::u()[i]`) ; `NaN` sans six bras en cours ou hors de portée. Ne change rien.
-#[allow(unused_variables)]
 #[unsafe(no_mangle)]
 pub extern "C" fn givre_six_case(champ: u32, i: u32) -> f64 {
-    todo!()
+    let garde = verrouiller();
+    let Some(Modele::Six(six)) = garde.as_ref().map(|etat| &etat.modele) else { return f64::NAN };
+    let valeurs = match champ {
+        0 => six.dendrite.phi(),
+        1 => six.dendrite.u(),
+        _ => return f64::NAN,
+    };
+    valeurs.get(i as usize).copied().unwrap_or(f64::NAN)
 }
