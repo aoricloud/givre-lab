@@ -66,11 +66,11 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use etape_5_commun::{
-    CODE_MAX, D3_ACTIVE, FONCTIONS, FONCTIONS_D3, FONCTIONS_G3, FONCTIONS_P4, FONCTIONS_V7, FONCTIONS_V8, FONCTIONS_Z1,
-    G3_ACTIVE, IDENTIFIANTS_DE_LA_PAGE, IMAGE_MAX, IMAGES_MAX, P4_ACTIVE, V7_ACTIVE, Z1_ACTIVE, adresse_externe,
-    chaines_du_code, chemin_de_lecture, chemin_module, code_js_de_la_page, est_une_image, fichiers_de_la_page,
-    lancer_le_script, lire_page, natif, node_est_la, racine, ressources_externes, sans_commentaires, scripts_en_ligne,
-    textes_des_fichiers, tout_le_code_js,
+    CODE_MAX, D3_ACTIVE, FONCTIONS, FONCTIONS_D3, FONCTIONS_G3, FONCTIONS_P4, FONCTIONS_P5, FONCTIONS_V7, FONCTIONS_V8,
+    FONCTIONS_Z1, G3_ACTIVE, IDENTIFIANTS_DE_LA_PAGE, IMAGE_MAX, IMAGES_MAX, P4_ACTIVE, P5_ACTIVE, V7_ACTIVE,
+    Z1_ACTIVE, adresse_externe, chaines_du_code, chemin_de_lecture, chemin_module, code_js_de_la_page, est_une_image,
+    fichiers_de_la_page, lancer_le_script, lire_page, natif, node_est_la, racine, ressources_externes,
+    sans_commentaires, scripts_en_ligne, textes_des_fichiers, tout_le_code_js,
 };
 use givre_lab::empreinte::sha256_hex;
 
@@ -334,8 +334,20 @@ fn la_page_emploie_les_exportations_du_module_et_rien_d_autre() {
     let masses: BTreeSet<String> = FONCTIONS_V8.iter().map(|(nom, _, _)| nom.to_string()).collect();
     // Étape P4 : les quatre fonctions du métal sont **exigées** avec `etape-p4` (la page a le métal) ; sans elle, permises (toutes les quatre ou aucune).
     let metal: BTreeSet<String> = FONCTIONS_P4.iter().map(|(nom, _, _)| nom.to_string()).collect();
-    let permises: BTreeSet<String> = trente_deux.union(&masses).cloned().chain(metal.iter().cloned()).collect();
+    // Étape P5 : les quatre fonctions du six bras sont **exigées** avec `etape-p5` (la page a les six bras) ; sans elle, permises (toutes les quatre ou aucune).
+    let six: BTreeSet<String> = FONCTIONS_P5.iter().map(|(nom, _, _)| nom.to_string()).collect();
+    let permises: BTreeSet<String> =
+        trente_deux.union(&masses).cloned().chain(metal.iter().cloned()).chain(six.iter().cloned()).collect();
     let employes = noms_employes(&code);
+    let six_employe: BTreeSet<String> = employes.intersection(&six).cloned().collect();
+    if P5_ACTIVE {
+        assert_eq!(six_employe, six, "la page n'emploie pas les quatre fonctions du six bras");
+    } else {
+        assert!(
+            six_employe.is_empty() || six_employe == six,
+            "la page emploie une partie seulement des fonctions du six bras : {six_employe:?}"
+        );
+    }
     let metal_employe: BTreeSet<String> = employes.intersection(&metal).cloned().collect();
     if P4_ACTIVE {
         assert_eq!(metal_employe, metal, "la page n'emploie pas les quatre fonctions du métal");
@@ -347,6 +359,7 @@ fn la_page_emploie_les_exportations_du_module_et_rien_d_autre() {
     }
     let employes_d_avant: BTreeSet<String> = employes.difference(&masses).cloned().collect();
     let employes_d_avant: BTreeSet<String> = employes_d_avant.difference(&metal).cloned().collect();
+    let employes_d_avant: BTreeSet<String> = employes_d_avant.difference(&six).cloned().collect();
     let exportees = if G3_ACTIVE || employes_d_avant == trente_deux {
         trente_deux
     } else if V7_ACTIVE || employes_d_avant == vingt_sept {
@@ -372,6 +385,7 @@ fn la_page_emploie_les_exportations_du_module_et_rien_d_autre() {
         .chain(FONCTIONS_G3.iter())
         .chain(FONCTIONS_V8.iter())
         .chain(FONCTIONS_P4.iter())
+        .chain(FONCTIONS_P5.iter())
         .filter(|(nom, _, _)| employes.contains(*nom))
     {
         let arites = arites_des_appels(&code, nom);

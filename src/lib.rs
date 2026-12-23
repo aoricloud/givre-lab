@@ -9,6 +9,7 @@ pub mod claquage;
 pub mod correlation;
 pub mod courbe;
 pub mod dendrite;
+pub mod dendrite_six;
 pub mod dla;
 pub mod dla_variantes;
 pub mod empreinte;
